@@ -726,7 +726,11 @@ class Tar extends Archive
         // a pax global header holds defaults for all entries following it
         if ($header['typeflag'] === 'g') {
             $records = $this->parsePaxRecords($this->readMetadata($header['size']));
-            $this->paxGlobal = array_merge($this->paxGlobal, $records);
+            // assign in place instead of array_merge() so a long run of global headers stays
+            // linear: rebuilding the whole map per header would be quadratic in their number
+            foreach ($records as $key => $value) {
+                $this->paxGlobal[$key] = $value;
+            }
             return false;
         }
 
@@ -751,8 +755,10 @@ class Tar extends Archive
         if ($filename !== '') {
             $header['filename'] = $filename;
         }
-        // entry specific records win over the global ones
-        $header = $this->applyPaxRecords($header, array_merge($this->paxGlobal, $records));
+        // entry specific records win over the global ones; only the few keywords the entry
+        // can use are looked up so a large global map does not make every entry linear in it
+        $records = $this->mergeRelevantPaxRecords($records);
+        $header = $this->applyPaxRecords($header, $records);
 
         if (!in_array($header['typeflag'], self::SUPPORTED_TYPEFLAGS, true)) {
             // the data blocks hold metadata or an unsupported entry, throw them away
@@ -821,6 +827,26 @@ class Tar extends Archive
             $position += $reclen;
         }
 
+        return $records;
+    }
+
+    /**
+     * Combine entry specific pax records with the global ones, keeping only the keywords that
+     * applyPaxRecords() actually uses
+     *
+     * Entry specific records win over the global ones. Only a fixed set of keywords is looked
+     * up, so the cost does not depend on how many global records a hostile archive declares.
+     *
+     * @param string[] $records the entry specific pax records
+     * @return string[] the records to apply to the entry
+     */
+    protected function mergeRelevantPaxRecords($records)
+    {
+        foreach (array('path', 'uname', 'gname', 'size', 'mtime', 'uid', 'gid') as $keyword) {
+            if (!array_key_exists($keyword, $records) && isset($this->paxGlobal[$keyword])) {
+                $records[$keyword] = $this->paxGlobal[$keyword];
+            }
+        }
         return $records;
     }
 
