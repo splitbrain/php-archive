@@ -605,6 +605,26 @@ class TarTestCase extends TestCase
         $this->assertEquals("testcontent1\n", file_get_contents($out . '/testdata1.txt'));
     }
 
+    /**
+     * Pax records with keywords that are not applied to an entry are not kept
+     */
+    public function testPaxRecordsIgnoreUnusedKeywords()
+    {
+        $tar = new class extends Tar {
+            public function records($data)
+            {
+                return $this->parsePaxRecords($data);
+            }
+        };
+
+        $data = "12 uid=1234\n" .
+            "16 comment=test\n" .
+            "13 atime=123\n" .
+            "17 uname=someone\n";
+
+        $this->assertEquals(array('uid' => '1234', 'uname' => 'someone'), $tar->records($data));
+    }
+
     // FS#1442
     public function testCreateLongFile()
     {
