@@ -987,6 +987,42 @@ class ZipTestCase extends TestCase
     }
 
     /**
+     * Extraction drops the setuid, setgid and sticky bits of an entry. The listing keeps them.
+     */
+    public function testSpecialModeBitsAreNotExtracted()
+    {
+        $archive = sys_get_temp_dir() . '/dwziptest' . md5(time()) . '.zip';
+        $out = sys_get_temp_dir() . '/dwziptest' . md5(time() + 1);
+
+        $fileinfo = new FileInfo('script.sh');
+        $fileinfo->setMode(07755);
+
+        $zip = new Zip();
+        $zip->create($archive);
+        $zip->addData($fileinfo, "#!/bin/sh\n");
+        $zip->close();
+
+        $zip = new Zip();
+        $zip->open($archive);
+        $content = $zip->contents();
+        $this->assertSame(07755, $content[0]->getMode());
+
+        $zip = new Zip();
+        $zip->open($archive);
+        $zip->extract($out);
+
+        clearstatcache();
+
+        // only Unix-like systems can restore a mode
+        if (DIRECTORY_SEPARATOR === '/') {
+            $this->assertSame(0755, fileperms("$out/script.sh") & 07777);
+        }
+
+        self::RDelete($out);
+        unlink($archive);
+    }
+
+    /**
      * Directories are recognized and keep their mode
      */
     public function testDirectoryPermissions()

@@ -1083,6 +1083,42 @@ class TarTestCase extends TestCase
     }
 
     /**
+     * Extraction drops the setuid, setgid and sticky bits of an entry. The listing keeps them.
+     */
+    public function testSpecialModeBitsAreNotExtracted()
+    {
+        $archive = sys_get_temp_dir() . '/dwtartest' . md5(time()) . '.tar';
+        $out = sys_get_temp_dir() . '/dwtartest' . md5(time() + 1);
+
+        $fileinfo = new FileInfo('script.sh');
+        $fileinfo->setMode(07755);
+
+        $tar = new Tar();
+        $tar->create($archive);
+        $tar->addData($fileinfo, "#!/bin/sh\n");
+        $tar->close();
+
+        $tar = new Tar();
+        $tar->open($archive);
+        $content = $tar->contents();
+        $this->assertSame(07755, $content[0]->getMode());
+
+        $tar = new Tar();
+        $tar->open($archive);
+        $tar->extract($out);
+
+        clearstatcache();
+
+        // only Unix-like systems can restore a mode
+        if (DIRECTORY_SEPARATOR === '/') {
+            $this->assertSame(0755, fileperms("$out/script.sh") & 07777);
+        }
+
+        self::RDelete($out);
+        unlink($archive);
+    }
+
+    /**
      * An entry with less data than its declared size must be rejected and its partial file removed.
      */
     public function testTruncatedEntryExtract()
